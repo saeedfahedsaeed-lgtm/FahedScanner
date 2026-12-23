@@ -1,0 +1,440 @@
+name: Build FahedScanner APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Generate FahedScanner Project Files
+        run: |
+          rm -rf app
+          mkdir -p app/src/main/java/com/fahed/scanner
+          mkdir -p app/src/main/res/layout
+          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/xml
+
+          cat << 'EOF' > settings.gradle
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "FahedScanner"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > build.gradle
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+              id 'org.jetbrains.kotlin.android' version '1.9.24' apply false
+          }
+          EOF
+
+          cat << 'EOF' > gradle.properties
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.enableJetifier=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          EOF
+
+          cat << 'EOF' > app/build.gradle
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+
+          android {
+              namespace 'com.fahed.scanner'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId "com.fahed.scanner"
+                  minSdk 23
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+
+              kotlinOptions {
+                  jvmTarget = '17'
+              }
+          }
+
+          dependencies {
+              implementation 'androidx.core:core-ktx:1.13.1'
+              implementation 'androidx.appcompat:appcompat:1.7.0'
+              implementation 'com.google.android.material:material:1.12.0'
+              implementation 'com.google.android.gms:play-services-mlkit-document-scanner:16.0.0'
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/res/xml/file_paths.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <files-path name="scanned_pdfs" path="pdfs/" />
+          </paths>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/values/strings.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <string name="app_name">فهد سكانر</string>
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/values/themes.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <style name="Theme.FahedScanner" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+                  <item name="colorPrimary">#2563EB</item>
+                  <item name="colorPrimaryVariant">#1D4ED8</item>
+                  <item name="colorOnPrimary">#FFFFFF</item>
+                  <item name="android:statusBarColor">#0F172A</item>
+                  <item name="android:windowBackground">#0F172A</item>
+              </style>
+          </resources>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/item_pdf.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <TextView xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="wrap_content"
+              android:padding="14dp"
+              android:textColor="#FFFFFF"
+              android:textSize="14sp" />
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <application
+                  android:allowBackup="true"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.FahedScanner">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <provider
+                      android:name="androidx.core.content.FileProvider"
+                      android:authorities="${applicationId}.fileprovider"
+                      android:exported="false"
+                      android:grantUriPermissions="true">
+                      <meta-data
+                          android:name="android.support.FILE_PROVIDER_PATHS"
+                          android:resource="@xml/file_paths" />
+                  </provider>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/layout/activity_main.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:orientation="vertical"
+              android:padding="20dp"
+              android:background="#0F172A">
+
+              <TextView
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="16dp"
+                  android:gravity="center"
+                  android:text="فهد سكانر"
+                  android:textColor="#FFFFFF"
+                  android:textSize="30sp"
+                  android:textStyle="bold" />
+
+              <TextView
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="6dp"
+                  android:gravity="center"
+                  android:text="مسح المستندات وتحويلها إلى PDF بدون إعلانات"
+                  android:textColor="#94A3B8"
+                  android:textSize="14sp" />
+
+              <com.google.android.material.button.MaterialButton
+                  android:id="@+id/btnScan"
+                  android:layout_width="match_parent"
+                  android:layout_height="64dp"
+                  android:layout_marginTop="24dp"
+                  android:text="تصوير وتحويل ورقة إلى PDF"
+                  android:textColor="#FFFFFF"
+                  android:textSize="18sp"
+                  android:textStyle="bold"
+                  android:backgroundTint="#2563EB" />
+
+              <TextView
+                  android:id="@+id/tvStatus"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="12dp"
+                  android:gravity="center"
+                  android:text="جاهز للمسح الضوئي"
+                  android:textColor="#4ADE80"
+                  android:textSize="14sp" />
+
+              <TextView
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="20dp"
+                  android:text="الملفات المحفوظة (اضغط لفتح أو مشاركة):"
+                  android:textColor="#CBD5E1"
+                  android:textSize="15sp"
+                  android:textStyle="bold" />
+
+              <ListView
+                  android:id="@+id/listPdfs"
+                  android:layout_width="match_parent"
+                  android:layout_height="0dp"
+                  android:layout_weight="1"
+                  android:layout_marginTop="8dp"
+                  android:divider="#334155"
+                  android:dividerHeight="1dp"
+                  android:background="#1E293B" />
+          </LinearLayout>
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/fahed/scanner/MainActivity.kt
+          package com.fahed.scanner
+
+          import android.app.Activity
+          import android.content.ContentValues
+          import android.content.Intent
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.os.Environment
+          import android.provider.MediaStore
+          import android.widget.ArrayAdapter
+          import android.widget.ListView
+          import android.widget.TextView
+          import android.widget.Toast
+          import androidx.activity.result.IntentSenderRequest
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AlertDialog
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.content.FileProvider
+          import com.google.android.material.button.MaterialButton
+          import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+          import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+          import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+          import java.io.File
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
+
+          class MainActivity : AppCompatActivity() {
+
+              private lateinit var tvStatus: TextView
+              private lateinit var listPdfs: ListView
+              private lateinit var pdfDir: File
+              private var pdfFiles: List<File> = emptyList()
+
+              private val scannerLauncher = registerForActivityResult(
+                  ActivityResultContracts.StartIntentSenderForResult()
+              ) { result ->
+                  if (result.resultCode == Activity.RESULT_OK) {
+                      val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
+                      val pdf = scanResult?.pdf
+                      if (pdf != null) {
+                          savePdfFile(pdf.uri, pdf.pageCount)
+                      } else {
+                          Toast.makeText(this, "لم يتم إنشاء ملف PDF", Toast.LENGTH_SHORT).show()
+                      }
+                  }
+              }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  setContentView(R.layout.activity_main)
+
+                  tvStatus = findViewById(R.id.tvStatus)
+                  listPdfs = findViewById(R.id.listPdfs)
+                  val btnScan: MaterialButton = findViewById(R.id.btnScan)
+
+                  pdfDir = File(filesDir, "pdfs")
+                  if (!pdfDir.exists()) pdfDir.mkdirs()
+
+                  btnScan.setOnClickListener { startDocumentScan() }
+
+                  listPdfs.setOnItemClickListener { _, _, position, _ ->
+                      val file = pdfFiles.getOrNull(position) ?: return@setOnItemClickListener
+                      showFileActions(file)
+                  }
+
+                  refreshPdfList()
+              }
+
+              private fun startDocumentScan() {
+                  val options = GmsDocumentScannerOptions.Builder()
+                      .setGalleryImportAllowed(true)
+                      .setPageLimit(50)
+                      .setResultFormats(
+                          GmsDocumentScannerOptions.RESULT_FORMAT_JPEG,
+                          GmsDocumentScannerOptions.RESULT_FORMAT_PDF
+                      )
+                      .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                      .build()
+
+                  val scanner = GmsDocumentScanning.getClient(options)
+                  scanner.getStartScanIntent(this)
+                      .addOnSuccessListener { intentSender ->
+                          scannerLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                      }
+                      .addOnFailureListener { e ->
+                          Toast.makeText(this, "تعذّر فتح الكاميرا: ${e.message}", Toast.LENGTH_LONG).show()
+                      }
+              }
+
+              private fun savePdfFile(sourceUri: Uri, pageCount: Int) {
+                  try {
+                      val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                      val fileName = "FahedScan_$timeStamp.pdf"
+                      val destFile = File(pdfDir, fileName)
+
+                      contentResolver.openInputStream(sourceUri)?.use { input ->
+                          destFile.outputStream().use { output ->
+                              input.copyTo(output)
+                          }
+                      }
+
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          val values = ContentValues().apply {
+                              put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                              put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                              put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                          }
+                          contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)?.let { dlUri ->
+                              contentResolver.openOutputStream(dlUri)?.use { out ->
+                                  destFile.inputStream().use { inp -> inp.copyTo(out) }
+                              }
+                          }
+                      }
+
+                      tvStatus.text = "تم حفظ $fileName ($pageCount صفحة) في التنزيلات"
+                      refreshPdfList()
+                      showFileActions(destFile)
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "خطأ في الحفظ: ${e.message}", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun refreshPdfList() {
+                  pdfFiles = pdfDir.listFiles { f -> f.extension.equals("pdf", true) }
+                      ?.sortedByDescending { it.lastModified() }
+                      ?: emptyList()
+
+                  val names = if (pdfFiles.isEmpty()) {
+                      listOf("لا توجد ملفات بعد — اضغط الزر الأزرق للتصوير")
+                  } else {
+                      pdfFiles.map { f ->
+                          val kb = (f.length() / 1024).coerceAtLeast(1)
+                          "${f.name}  (${kb} KB)"
+                      }
+                  }
+
+                  val adapter = ArrayAdapter(this, R.layout.item_pdf, names)
+                  listPdfs.adapter = adapter
+              }
+
+              private fun showFileActions(file: File) {
+                  if (!file.exists()) return
+                  val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+                  val options = arrayOf("فتح ملف PDF", "مشاركة (واتساب / إيميل)", "حذف الملف")
+
+                  AlertDialog.Builder(this)
+                      .setTitle(file.name)
+                      .setItems(options) { _, which ->
+                          when (which) {
+                              0 -> {
+                                  val openIntent = Intent(Intent.ACTION_VIEW).apply {
+                                      setDataAndType(uri, "application/pdf")
+                                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                  }
+                                  try {
+                                      startActivity(openIntent)
+                                  } catch (_: Exception) {
+                                      Toast.makeText(this, "لا يوجد قارئ PDF مثبت", Toast.LENGTH_SHORT).show()
+                                  }
+                              }
+                              1 -> {
+                                  val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                      type = "application/pdf"
+                                      putExtra(Intent.EXTRA_STREAM, uri)
+                                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                  }
+                                  startActivity(Intent.createChooser(shareIntent, "مشاركة ملف PDF"))
+                              }
+                              2 -> {
+                                  file.delete()
+                                  refreshPdfList()
+                                  Toast.makeText(this, "تم حذف الملف", Toast.LENGTH_SHORT).show()
+                              }
+                          }
+                      }
+                      .show()
+              }
+          }
+          EOF
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug APK
+        run: gradle assembleDebug --stacktrace
+
+      - name: Upload FahedScanner APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: FahedScanner-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+          
