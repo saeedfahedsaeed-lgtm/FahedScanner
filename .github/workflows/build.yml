@@ -12,13 +12,14 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Generate FahedScanner Project Files
+      - name: Generate FahedScanner v2 Project Files
         run: |
           rm -rf app
           mkdir -p app/src/main/java/com/fahed/scanner
           mkdir -p app/src/main/res/layout
           mkdir -p app/src/main/res/values
           mkdir -p app/src/main/res/xml
+          mkdir -p app/src/main/res/drawable
 
           cat << 'EOF' > settings.gradle
           pluginManagement {
@@ -68,8 +69,8 @@ jobs:
                   applicationId "com.fahed.scanner"
                   minSdk 23
                   targetSdk 34
-                  versionCode 1
-                  versionName "1.0"
+                  versionCode 2
+                  versionName "2.0"
               }
 
               buildTypes {
@@ -99,7 +100,7 @@ jobs:
           cat << 'EOF' > app/src/main/res/xml/file_paths.xml
           <?xml version="1.0" encoding="utf-8"?>
           <paths>
-              <files-path name="scanned_pdfs" path="pdfs/" />
+              <files-path name="scanned_docs" path="docs/" />
           </paths>
           EOF
 
@@ -123,7 +124,7 @@ jobs:
           </resources>
           EOF
 
-          cat << 'EOF' > app/src/main/res/layout/item_pdf.xml
+          cat << 'EOF' > app/src/main/res/layout/item_doc.xml
           <?xml version="1.0" encoding="utf-8"?>
           <TextView xmlns:android="http://schemas.android.com/apk/res/android"
               android:layout_width="match_parent"
@@ -139,6 +140,8 @@ jobs:
 
               <application
                   android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
                   android:label="@string/app_name"
                   android:supportsRtl="true"
                   android:theme="@style/Theme.FahedScanner">
@@ -177,7 +180,7 @@ jobs:
               <TextView
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:layout_marginTop="16dp"
+                  android:layout_marginTop="12dp"
                   android:gravity="center"
                   android:text="فهد سكانر"
                   android:textColor="#FFFFFF"
@@ -187,28 +190,38 @@ jobs:
               <TextView
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:layout_marginTop="6dp"
+                  android:layout_marginTop="4dp"
                   android:gravity="center"
-                  android:text="مسح المستندات وتحويلها إلى PDF بدون إعلانات"
+                  android:text="PDF · وورد (DOCX) · صورة (JPG) — بدون إعلانات"
                   android:textColor="#94A3B8"
-                  android:textSize="14sp" />
+                  android:textSize="13sp" />
 
               <com.google.android.material.button.MaterialButton
                   android:id="@+id/btnScan"
                   android:layout_width="match_parent"
                   android:layout_height="64dp"
-                  android:layout_marginTop="24dp"
-                  android:text="تصوير وتحويل ورقة إلى PDF"
+                  android:layout_marginTop="20dp"
+                  android:text="تصوير ورقة الآن"
                   android:textColor="#FFFFFF"
-                  android:textSize="18sp"
+                  android:textSize="19sp"
                   android:textStyle="bold"
                   android:backgroundTint="#2563EB" />
+
+              <com.google.android.material.switchmaterial.SwitchMaterial
+                  android:id="@+id/switchWatermark"
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:layout_marginTop="12dp"
+                  android:checked="true"
+                  android:text="إضافة علامة مائية (فهد سكانر + الأيقونة)"
+                  android:textColor="#E2E8F0"
+                  android:textSize="14sp" />
 
               <TextView
                   android:id="@+id/tvStatus"
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:layout_marginTop="12dp"
+                  android:layout_marginTop="8dp"
                   android:gravity="center"
                   android:text="جاهز للمسح الضوئي"
                   android:textColor="#4ADE80"
@@ -217,14 +230,14 @@ jobs:
               <TextView
                   android:layout_width="match_parent"
                   android:layout_height="wrap_content"
-                  android:layout_marginTop="20dp"
+                  android:layout_marginTop="14dp"
                   android:text="الملفات المحفوظة (اضغط لفتح أو مشاركة):"
                   android:textColor="#CBD5E1"
                   android:textSize="15sp"
                   android:textStyle="bold" />
 
               <ListView
-                  android:id="@+id/listPdfs"
+                  android:id="@+id/listDocs"
                   android:layout_width="match_parent"
                   android:layout_height="0dp"
                   android:layout_weight="1"
@@ -241,6 +254,16 @@ jobs:
           import android.app.Activity
           import android.content.ContentValues
           import android.content.Intent
+          import android.graphics.Bitmap
+          import android.graphics.BitmapFactory
+          import android.graphics.Canvas
+          import android.graphics.Color
+          import android.graphics.Paint
+          import android.graphics.PorterDuff
+          import android.graphics.PorterDuffXfermode
+          import android.graphics.Rect
+          import android.graphics.RectF
+          import android.graphics.pdf.PdfDocument
           import android.net.Uri
           import android.os.Build
           import android.os.Bundle
@@ -256,31 +279,38 @@ jobs:
           import androidx.appcompat.app.AppCompatActivity
           import androidx.core.content.FileProvider
           import com.google.android.material.button.MaterialButton
+          import com.google.android.material.switchmaterial.SwitchMaterial
           import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
           import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
           import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
+          import java.io.ByteArrayOutputStream
           import java.io.File
+          import java.io.FileOutputStream
           import java.text.SimpleDateFormat
           import java.util.Date
           import java.util.Locale
+          import java.util.zip.ZipEntry
+          import java.util.zip.ZipOutputStream
 
           class MainActivity : AppCompatActivity() {
 
               private lateinit var tvStatus: TextView
-              private lateinit var listPdfs: ListView
-              private lateinit var pdfDir: File
-              private var pdfFiles: List<File> = emptyList()
+              private lateinit var listDocs: ListView
+              private lateinit var switchWatermark: SwitchMaterial
+              private lateinit var docsDir: File
+              private var docFiles: List<File> = emptyList()
 
               private val scannerLauncher = registerForActivityResult(
                   ActivityResultContracts.StartIntentSenderForResult()
               ) { result ->
                   if (result.resultCode == Activity.RESULT_OK) {
                       val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
-                      val pdf = scanResult?.pdf
-                      if (pdf != null) {
-                          savePdfFile(pdf.uri, pdf.pageCount)
+                      val pages = scanResult?.pages
+                      if (!pages.isNullOrEmpty()) {
+                          val uris = pages.map { it.imageUri }
+                          showFormatPickerDialog(uris)
                       } else {
-                          Toast.makeText(this, "لم يتم إنشاء ملف PDF", Toast.LENGTH_SHORT).show()
+                          Toast.makeText(this, "لم يتم التقاط أي صفحة", Toast.LENGTH_SHORT).show()
                       }
                   }
               }
@@ -290,20 +320,21 @@ jobs:
                   setContentView(R.layout.activity_main)
 
                   tvStatus = findViewById(R.id.tvStatus)
-                  listPdfs = findViewById(R.id.listPdfs)
+                  listDocs = findViewById(R.id.listDocs)
+                  switchWatermark = findViewById(R.id.switchWatermark)
                   val btnScan: MaterialButton = findViewById(R.id.btnScan)
 
-                  pdfDir = File(filesDir, "pdfs")
-                  if (!pdfDir.exists()) pdfDir.mkdirs()
+                  docsDir = File(filesDir, "docs")
+                  if (!docsDir.exists()) docsDir.mkdirs()
 
                   btnScan.setOnClickListener { startDocumentScan() }
 
-                  listPdfs.setOnItemClickListener { _, _, position, _ ->
-                      val file = pdfFiles.getOrNull(position) ?: return@setOnItemClickListener
+                  listDocs.setOnItemClickListener { _, _, position, _ ->
+                      val file = docFiles.getOrNull(position) ?: return@setOnItemClickListener
                       showFileActions(file)
                   }
 
-                  refreshPdfList()
+                  refreshDocsList()
               }
 
               private fun startDocumentScan() {
@@ -327,114 +358,122 @@ jobs:
                       }
               }
 
-              private fun savePdfFile(sourceUri: Uri, pageCount: Int) {
-                  try {
-                      val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-                      val fileName = "FahedScan_$timeStamp.pdf"
-                      val destFile = File(pdfDir, fileName)
-
-                      contentResolver.openInputStream(sourceUri)?.use { input ->
-                          destFile.outputStream().use { output ->
-                              input.copyTo(output)
-                          }
-                      }
-
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                          val values = ContentValues().apply {
-                              put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                              put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
-                              put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                          }
-                          contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)?.let { dlUri ->
-                              contentResolver.openOutputStream(dlUri)?.use { out ->
-                                  destFile.inputStream().use { inp -> inp.copyTo(out) }
-                              }
-                          }
-                      }
-
-                      tvStatus.text = "تم حفظ $fileName ($pageCount صفحة) في التنزيلات"
-                      refreshPdfList()
-                      showFileActions(destFile)
-                  } catch (e: Exception) {
-                      Toast.makeText(this, "خطأ في الحفظ: ${e.message}", Toast.LENGTH_LONG).show()
-                  }
-              }
-
-              private fun refreshPdfList() {
-                  pdfFiles = pdfDir.listFiles { f -> f.extension.equals("pdf", true) }
-                      ?.sortedByDescending { it.lastModified() }
-                      ?: emptyList()
-
-                  val names = if (pdfFiles.isEmpty()) {
-                      listOf("لا توجد ملفات بعد — اضغط الزر الأزرق للتصوير")
-                  } else {
-                      pdfFiles.map { f ->
-                          val kb = (f.length() / 1024).coerceAtLeast(1)
-                          "${f.name}  (${kb} KB)"
-                      }
-                  }
-
-                  val adapter = ArrayAdapter(this, R.layout.item_pdf, names)
-                  listPdfs.adapter = adapter
-              }
-
-              private fun showFileActions(file: File) {
-                  if (!file.exists()) return
-                  val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
-                  val options = arrayOf("فتح ملف PDF", "مشاركة (واتساب / إيميل)", "حذف الملف")
-
+              private fun showFormatPickerDialog(pageUris: List<Uri>) {
+                  val choices = arrayOf(
+                      "تحويل إلى PDF (.pdf)",
+                      "تحويل إلى وورد (.docx)",
+                      "حفظ كصورة (.jpg)"
+                  )
                   AlertDialog.Builder(this)
-                      .setTitle(file.name)
-                      .setItems(options) { _, which ->
+                      .setTitle("اختر صيغة الحفظ (${pageUris.size} صفحة)")
+                      .setItems(choices) { _, which ->
+                          val addWatermark = switchWatermark.isChecked
                           when (which) {
-                              0 -> {
-                                  val openIntent = Intent(Intent.ACTION_VIEW).apply {
-                                      setDataAndType(uri, "application/pdf")
-                                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                  }
-                                  try {
-                                      startActivity(openIntent)
-                                  } catch (_: Exception) {
-                                      Toast.makeText(this, "لا يوجد قارئ PDF مثبت", Toast.LENGTH_SHORT).show()
-                                  }
-                              }
-                              1 -> {
-                                  val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                      type = "application/pdf"
-                                      putExtra(Intent.EXTRA_STREAM, uri)
-                                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                  }
-                                  startActivity(Intent.createChooser(shareIntent, "مشاركة ملف PDF"))
-                              }
-                              2 -> {
-                                  file.delete()
-                                  refreshPdfList()
-                                  Toast.makeText(this, "تم حذف الملف", Toast.LENGTH_SHORT).show()
-                              }
+                              0 -> saveAsPdf(pageUris, addWatermark)
+                              1 -> saveAsDocx(pageUris, addWatermark)
+                              2 -> saveAsImages(pageUris, addWatermark)
                           }
                       }
+                      .setNegativeButton("إلغاء", null)
                       .show()
               }
-          }
-          EOF
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
+              private fun loadBitmaps(pageUris: List<Uri>, addWatermark: Boolean): List<Bitmap> {
+                  val out = mutableListOf<Bitmap>()
+                  val rawIcon = try {
+                      BitmapFactory.decodeResource(resources, R.drawable.app_icon)
+                  } catch (_: Exception) { null }
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
+                  for (uri in pageUris) {
+                      val src = contentResolver.openInputStream(uri)?.use {
+                          BitmapFactory.decodeStream(it)
+                      } ?: continue
+                      val mutable = src.copy(Bitmap.Config.ARGB_8888, true)
+                      if (addWatermark) {
+                          drawWatermark(mutable, rawIcon)
+                      }
+                      out.add(mutable)
+                  }
+                  return out
+              }
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+              private fun drawWatermark(bmp: Bitmap, icon: Bitmap?) {
+                  val canvas = Canvas(bmp)
+                  val w = bmp.width.toFloat()
+                  val h = bmp.height.toFloat()
 
-      - name: Upload FahedScanner APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: FahedScanner-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
-          
+                  val textSize = (w * 0.032f).coerceIn(24f, 64f)
+                  val iconSize = (textSize * 1.6f).toInt()
+                  val padH = textSize * 0.7f
+                  val padV = textSize * 0.45f
+                  val gap = textSize * 0.45f
+                  val margin = textSize * 0.8f
+
+                  val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                      color = Color.argb(220, 255, 255, 255)
+                      this.textSize = textSize
+                      isFakeBoldText = true
+                  }
+                  val label = "فهد سكانر"
+                  val textWidth = textPaint.measureText(label)
+
+                  val totalW = padH + (if (icon != null) iconSize + gap else 0f) + textWidth + padH
+                  val totalH = maxOf(iconSize.toFloat(), textSize * 1.35f) + padV * 2f
+
+                  val left = w - margin - totalW
+                  val top = h - margin - totalH
+                  val rect = RectF(left, top, left + totalW, top + totalH)
+
+                  val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                      color = Color.argb(145, 15, 23, 42)
+                  }
+                  canvas.drawRoundRect(rect, totalH / 2f, totalH / 2f, bgPaint)
+
+                  var curX = left + padH
+                  if (icon != null) {
+                      val circ = getCircularBitmap(icon, iconSize)
+                      val iconTop = top + (totalH - iconSize) / 2f
+                      canvas.drawBitmap(circ, curX, iconTop, null)
+                      curX += iconSize + gap
+                  }
+
+                  val fm = textPaint.fontMetrics
+                  val textBaseline = top + (totalH - (fm.bottom - fm.top)) / 2f - fm.top
+                  canvas.drawText(label, curX, textBaseline, textPaint)
+              }
+
+              private fun getCircularBitmap(src: Bitmap, size: Int): Bitmap {
+                  val scaled = Bitmap.createScaledBitmap(src, size, size, true)
+                  val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                  val c = Canvas(out)
+                  val p = Paint(Paint.ANTI_ALIAS_FLAG)
+                  c.drawCircle(size / 2f, size / 2f, size / 2f, p)
+                  p.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+                  c.drawBitmap(scaled, Rect(0, 0, size, size), Rect(0, 0, size, size), p)
+                  return out
+              }
+
+              private fun timeStamp(): String =
+                  SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+
+              private fun saveCopyToDownloads(file: File, mimeType: String) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                      val values = ContentValues().apply {
+                          put(MediaStore.Downloads.DISPLAY_NAME, file.name)
+                          put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                          put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                      }
+                      contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)?.let { dlUri ->
+                          contentResolver.openOutputStream(dlUri)?.use { out ->
+                              file.inputStream().use { inp -> inp.copyTo(out) }
+                          }
+                      }
+                  }
+              }
+
+              private fun saveAsPdf(pageUris: List<Uri>, addWatermark: Boolean) {
+                  try {
+                      val bitmaps = loadBitmaps(pageUris, addWatermark)
+                      val fileName = "FahedScan_${timeStamp()}.pdf"
+                      val destFile = File(docsDir, fileName)
+       
