@@ -476,4 +476,234 @@ jobs:
                       val bitmaps = loadBitmaps(pageUris, addWatermark)
                       val fileName = "FahedScan_${timeStamp()}.pdf"
                       val destFile = File(docsDir, fileName)
-       
+       val pdfDoc = PdfDocument()
+bitmaps.forEachIndexed { idx, bmp ->
+val pageInfo = PdfDocument.PageInfo.Builder(bmp.width, bmp.height, idx + 1).create()
+val page = pdfDoc.startPage(pageInfo)
+page.canvas.drawBitmap(bmp, 0f, 0f, null)
+pdfDoc.finishPage(page)
+}
+FileOutputStream(destFile).use { pdfDoc.writeTo(it) }
+pdfDoc.close()
+saveCopyToDownloads(destFile, "application/pdf")
+tvStatus.text = "تم حفظ PDF: $fileName في التنزيلات"
+refreshDocsList()
+showFileActions(destFile)
+} catch (e: Exception) {
+Toast.makeText(this, "خطأ في PDF: ${e.message}", Toast.LENGTH_LONG).show()
+}
+}
+private fun saveAsImages(pageUris: List<Uri>, addWatermark: Boolean) {
+try {
+val bitmaps = loadBitmaps(pageUris, addWatermark)
+val ts = timeStamp()
+var lastFile: File? = null
+bitmaps.forEachIndexed { idx, bmp ->
+val name = if (bitmaps.size == 1) "FahedScan_{ts}.jpg" else "FahedScan_{ts}_${idx + 1}.jpg"
+val destFile = File(docsDir, name)
+FileOutputStream(destFile).use { out ->
+bmp.compress(Bitmap.CompressFormat.JPEG, 92, out)
+}
+saveCopyToDownloads(destFile, "image/jpeg")
+lastFile = destFile
+}
+tvStatus.text = "تم حفظ ${bitmaps.size} صورة في التنزيلات"
+refreshDocsList()
+lastFile?.let { showFileActions(it) }
+} catch (e: Exception) {
+Toast.makeText(this, "خطأ في حفظ الصور: ${e.message}", Toast.LENGTH_LONG).show()
+}
+}
+private fun saveAsDocx(pageUris: List<Uri>, addWatermark: Boolean) {
+try {
+val bitmaps = loadBitmaps(pageUris, addWatermark)
+val fileName = "FahedScan_${timeStamp()}.docx"
+val destFile = File(docsDir, fileName)
+val maxWidthEmu = 5943600L
+val relsXml = StringBuilder()
+relsXml.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
+relsXml.append("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""")
+val bodyXml = StringBuilder()
+val imageBytesList = mutableListOf<ByteArray>()
+bitmaps.forEachIndexed { idx, bmp ->
+val n = idx + 1
+val baos = ByteArrayOutputStream()
+bmp.compress(Bitmap.CompressFormat.JPEG, 90, baos)
+imageBytesList.add(baos.toByteArray())
+val ratio = bmp.height.toDouble() / bmp.width.toDouble()
+val cx = maxWidthEmu
+val cy = (cx * ratio).toLong()
+relsXml.append("""<Relationship Id="rId$n" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image$n.jpeg"/>""")
+bodyXml.append(
+"""<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">""" +
+"""<wp:extent cx="$cx" cy="cy"/><wp:docPr id="$n" name="Scan$n"/>""" +
+"""<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">""" +
+"""<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">""" +
+"""<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">""" +
+"""<pic:nvPicPr><pic:cNvPr id="$n" name="image$n.jpeg"/><pic:cNvPicPr/></pic:nvPicPr>""" +
+"""<pic:blipFill><a:blip r:embed="rIdn"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>""" +
+"""pic:spPr<a:xfrm><a:off x="0" y="0"/><a:ext cx="$cx" cy="$cy"/></a:xfrm>""" +
+"""<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>""" +
+"""</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"""
+)
+if (n < bitmaps.size) {
+bodyXml.append("""<w:p><w:r><w:br w:type="page"/></w:r></w:p>""")
+}
+}
+relsXml.append("""</Relationships>""")
+val contentTypes = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" +
+"""<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">""" +
+"""<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>""" +
+"""<Default Extension="xml" ContentType="application/xml"/>""" +
+"""<Default Extension="jpeg" ContentType="image/jpeg"/>""" +
+"""<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>""" +
+"""</Types>"""
+val rootRels = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" +
+"""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""" +
+"""<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>""" +
+"""</Relationships>"""
+val documentXml = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""" +
+"""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" """ +
+"""xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" """ +
+"""xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">""" +
+"""<w:body>$bodyXml<w:sectPr/></w:body></w:document>"""
+ZipOutputStream(FileOutputStream(destFile)).use { zos ->
+fun writeStr(name: String, text: String) {
+zos.putNextEntry(ZipEntry(name))
+zos.write(text.toByteArray(Charsets.UTF_8))
+zos.closeEntry()
+}
+writeStr("[Content_Types].xml", contentTypes)
+writeStr("_rels/.rels", rootRels)
+writeStr("word/document.xml", documentXml)
+writeStr("word/_rels/document.xml.rels", relsXml.toString())
+imageBytesList.forEachIndexed { idx, bytes ->
+zos.putNextEntry(ZipEntry("word/media/image${idx + 1}.jpeg"))
+zos.write(bytes)
+zos.closeEntry()
+}
+}
+saveCopyToDownloads(destFile, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+tvStatus.text = "تم حفظ ملف وورد: $fileName في التنزيلات"
+refreshDocsList()
+showFileActions(destFile)
+} catch (e: Exception) {
+Toast.makeText(this, "خطأ في إنشاء الوورد: ${e.message}", Toast.LENGTH_LONG).show()
+}
+}
+private fun mimeFor(file: File): String = when (file.extension.lowercase()) {
+"pdf" -> "application/pdf"
+"docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+"jpg", "jpeg" -> "image/jpeg"
+else -> "/"
+}
+private fun refreshDocsList() {
+docFiles = docsDir.listFiles { f ->
+f.extension.lowercase() in listOf("pdf", "docx", "jpg", "jpeg")
+}?.sortedByDescending { it.lastModified() } ?: emptyList()
+val names = if (docFiles.isEmpty()) {
+listOf("لا توجد ملفات بعد — اضغط «تصوير ورقة الآن»")
+} else {
+docFiles.map { f ->
+val kb = (f.length() / 1024).coerceAtLeast(1)
+"{f.name}  ({kb} KB)"
+}
+}
+listDocs.adapter = ArrayAdapter(this, R.layout.item_doc, names)
+}
+private fun showFileActions(file: File) {
+if (!file.exists()) return
+val uri = FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+val mime = mimeFor(file)
+val options = arrayOf("فتح الملف", "مشاركة (واتساب / إيميل)", "حذف الملف")
+AlertDialog.Builder(this)
+.setTitle(file.name)
+.setItems(options) { , which ->
+when (which) {
+0 -> {
+val openIntent = Intent(Intent.ACTION_VIEW).apply {
+setDataAndType(uri, mime)
+addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+}
+try {
+startActivity(openIntent)
+} catch (: Exception) {
+Toast.makeText(this, "لا يوجد تطبيق مثبت لفتح هذا النوع", Toast.LENGTH_SHORT).show()
+}
+}
+1 -> {
+val shareIntent = Intent(Intent.ACTION_SEND).apply {
+type = mime
+putExtra(Intent.EXTRA_STREAM, uri)
+addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+}
+startActivity(Intent.createChooser(shareIntent, "مشاركة الملف"))
+}
+2 -> {
+file.delete()
+refreshDocsList()
+Toast.makeText(this, "تم حذف الملف", Toast.LENGTH_SHORT).show()
+}
+}
+}
+.show()
+}
+}
+EOF
+- name: Generate App Icon & Watermark Image
+run: |
+python3 -m pip install -q pillow
+python3 - << 'PYEOF'
+import os, glob
+from PIL import Image, ImageDraw
+candidates = []
+for pat in (".jpg", ".jpeg", ".png", ".webp"):
+candidates.extend(glob.glob(pat))
+candidates = [c for c in candidates if not c.startswith(".")]
+if candidates:
+src_path = candidates[0]
+print("Using uploaded icon:", src_path)
+img = Image.open(src_path).convert("RGBA")
+w, h = img.size
+side = min(w, h)
+img = img.crop(((w - side) // 2, (h - side) // 2, (w + side) // 2, (h + side) // 2))
+else:
+print("No uploaded icon found; generating blue default icon")
+img = Image.new("RGBA", (512, 512), (37, 99, 235, 255))
+os.makedirs("app/src/main/res/drawable", exist_ok=True)
+img.resize((256, 256), Image.LANCZOS).save("app/src/main/res/drawable/app_icon.png")
+sizes = {
+"mipmap-mdpi": 48,
+"mipmap-hdpi": 72,
+"mipmap-xhdpi": 96,
+"mipmap-xxhdpi": 144,
+"mipmap-xxxhdpi": 192,
+}
+for folder, sz in sizes.items():
+out_dir = f"app/src/main/res/{folder}"
+os.makedirs(out_dir, exist_ok=True)
+sq = img.resize((sz, sz), Image.LANCZOS)
+sq.save(f"{out_dir}/ic_launcher.png")
+mask = Image.new("L", (sz, sz), 0)
+ImageDraw.Draw(mask).ellipse((0, 0, sz, sz), fill=255)
+rd = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+rd.paste(sq, (0, 0), mask)
+rd.save(f"{out_dir}/ic_launcher_round.png")
+print("All icons generated successfully!")
+PYEOF
+- name: Set up JDK 17
+uses: actions/setup-java@v4
+with:
+java-version: '17'
+distribution: 'temurin'
+- name: Setup Gradle
+uses: gradle/actions/setup-gradle@v4
+with:
+gradle-version: '8.7'
+- name: Build Debug APK
+run: gradle assembleDebug --stacktrace
+- name: Upload FahedScanner v2 APK
+uses: actions/upload-artifact@v4
+with:
+name: FahedScanner-v2-APK
+path: app/build/outputs/apk/debug/app-debug.apk
